@@ -526,9 +526,9 @@ async function comecar() {
   pastas = carregar();
   if (!pastas) {
     const modelos = [
-      { borda: { ligada: true, px: 12, cor: '#FFFFFF' }, fonte: 'Anton', cor: '#FFFFFF', tam: .15, cy: .86, giro: -4 },
-      { borda: { ligada: true, px: 10, cor: '#FFFFFF' }, fonte: 'Pacifico', cor: '#FF7EB6', tam: .13, cy: .88, giro: 5 },
-      { borda: { ligada: true, px: 10, cor: '#000000' }, fonte: 'Bangers', cor: '#FFE14D', tam: .13, cy: .88, giro: -3 },
+      { borda: { ligada: true, px: 12, cor: '#FFFFFF' }, fonte: 'Comic', cor: '#FF7EB6', tam: .14, cy: .87, giro: -6 },
+      { borda: { ligada: true, px: 12, cor: '#FFFFFF' }, fonte: 'Anton', cor: '#FFFFFF', tam: .15, cy: .88, giro: 0 },
+      { borda: { ligada: true, px: 12, cor: '#FFFFFF' }, fonte: 'Anton', cor: '#FFE14D', tam: .15, cy: .88, giro: -3 },
     ];
     const figs = [];
     for (const [i, e] of EXEMPLOS.entries()) {
