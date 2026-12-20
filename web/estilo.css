@@ -150,6 +150,72 @@ input[type=range] { flex: 1; min-width: 0; accent-color: var(--cobalto); height:
 .aviso { position: absolute; left: 20px; right: 20px; bottom: 160px; background: var(--tinta); color: #fff; font-weight: 700; padding: 13px 16px; border-radius: 14px; z-index: 9; animation: surgir .2s; }
 @keyframes surgir { from { opacity: 0; } }
 
+/* Procurar e ordenar */
+.ferramentas { display: flex; gap: 8px; padding: 10px 22px 0; }
+.busca { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 4px 0 12px; background: #fff; border: 2px solid var(--tinta); border-radius: 14px; color: var(--apoio); }
+.busca:focus-within { border-color: var(--cobalto); }
+.busca svg { width: 20px; height: 20px; }
+.busca input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-weight: 700; font-size: 16px; color: var(--tinta); }
+.busca input::placeholder { color: var(--apoio); font-weight: 500; }
+.busca .limpar { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; }
+.ordem { display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 10px 0 14px; background: #fff; border: 2px solid var(--tinta); border-radius: 14px; font-weight: 700; white-space: nowrap; }
+.ordem svg { width: 18px; height: 18px; }
+.conta { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; opacity: .85; }
+.conta svg { width: 17px; height: 17px; stroke-width: 2.2; }
+
+/* Grupo: a pasta com outras atrás */
+.pasta.grupo { margin-top: 10px; }
+.pasta .atras { position: absolute; inset: 18px 0 0; border: 2px solid var(--tinta); border-radius: 22px; background: color-mix(in srgb, var(--cor), var(--tinta) 20%); }
+.pasta .a1 { translate: 12px -12px; background: color-mix(in srgb, var(--cor), var(--tinta) 28%); }
+.pasta .a2 { translate: 6px -6px; }
+
+/* Figurinha com som */
+.figurinhas button { position: relative; }
+.tem-som { position: absolute; right: -2px; bottom: -2px; width: 30px; height: 30px; display: grid; place-items: center; background: #fff; border: 2px solid var(--tinta); border-radius: 50%; }
+.tem-som svg { width: 17px; height: 17px; stroke-width: 2.2; }
+
+/* Ordem do meu jeito */
+.cabeca + .dica { padding: 0 22px 10px; text-align: left; }
+.ordenar { list-style: none; margin: 0; padding: 0 22px 24px; display: flex; flex-direction: column; gap: 10px; touch-action: none; }
+.ordenar li { display: flex; align-items: center; gap: 12px; background: #fff; border: 2px solid var(--tinta); border-radius: 16px; padding: 8px 6px 8px 12px; box-shadow: 0 2px 0 var(--tinta); }
+.ordenar li > i { width: 26px; height: 26px; border: 2px solid var(--tinta); border-radius: 8px; flex: none; }
+.ordenar span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ordenar b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ordenar small { color: var(--apoio); font-size: 13px; }
+.alca { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; cursor: grab; touch-action: none; }
+.ordenar li.arrastando { rotate: -1.5deg; translate: 0 -3px; box-shadow: 0 7px 0 #1a1b2640; border-color: var(--cobalto); }
+
+/* Janelas novas */
+.janela .lista .opcao span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.janela .lista .opcao small { font-weight: 500; font-size: 13px; opacity: .8; }
+.janela .lista .opcao .radio { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor; flex: none; }
+[aria-pressed=true] > .radio { background: radial-gradient(#fff 40%, transparent 46%); border-color: #fff; }
+.nota { color: var(--apoio); font-size: 13px; }
+.perigo { color: #C0261B; }
+.principal.perigo { background: #C0261B; color: #fff; box-shadow: 0 3px 0 #8A1A12; }
+.rotulo { font-weight: 700; font-size: 14px; margin-bottom: -8px; }
+.escolha { position: relative; }
+.escolha select { width: 100%; height: 48px; appearance: none; border: 2px solid var(--desligado); border-radius: 14px; padding: 0 40px 0 14px; font: inherit; font-weight: 700; font-size: 16px; background: #fff; color: var(--tinta); cursor: pointer; }
+.escolha select:focus { outline: 0; border-color: var(--cobalto); }
+.escolha svg { position: absolute; right: 12px; top: 12px; pointer-events: none; }
+
+/* Editor de vídeo */
+.botao-som { position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px 0 9px; background: #fff; border: 2px solid var(--tinta); border-radius: 99px; font-weight: 700; font-size: 14px; }
+.botao-som svg { width: 20px; height: 20px; }
+.botao-som[aria-pressed=false] { color: var(--apoio); }
+.tira { position: relative; height: 62px; border-radius: 12px; overflow: hidden; background: var(--tinta); touch-action: none; user-select: none; }
+.tira .quadros { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tira .fora { position: absolute; top: 0; bottom: 0; background: #ffffffb8; pointer-events: none; }
+.tira .sel { position: absolute; top: 0; bottom: 0; border: 3px solid var(--cobalto); border-radius: 10px; cursor: grab; }
+.tira .ponta { position: absolute; top: -3px; bottom: -3px; width: 22px; background: var(--cobalto); cursor: ew-resize; }
+.tira .ponta::after { content: ""; position: absolute; left: 9px; top: 35%; bottom: 35%; width: 4px; border-radius: 2px; background: #fff; }
+.tira .ini { left: -3px; border-radius: 10px 0 0 10px; }
+.tira .fim { right: -3px; border-radius: 0 10px 10px 0; }
+.tira .agulha { position: absolute; top: 4px; bottom: 4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px var(--tinta); pointer-events: none; }
+.entre b { font-weight: 800; }
+.entre span { color: var(--apoio); font-size: 14px; font-weight: 500; }
+.deslizar.coluna { flex-direction: column; align-items: stretch; gap: 2px; font-size: 14px; color: var(--apoio); }
+
 /* Abertura */
 .abertura { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; }
 .abertura img { width: 62%; max-width: 260px; rotate: -5deg; filter: drop-shadow(6px 8px 0 var(--tinta)); animation: colar .7s cubic-bezier(.3, 1.8, .5, 1); }

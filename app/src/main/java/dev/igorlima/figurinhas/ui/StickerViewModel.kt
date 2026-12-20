@@ -6,8 +6,10 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.igorlima.figurinhas.packs.Ordem
 import dev.igorlima.figurinhas.packs.Pack
 import dev.igorlima.figurinhas.packs.PackStore
+import dev.igorlima.figurinhas.packs.pastaPara
 import dev.igorlima.figurinhas.segment.ModelNotReadyException
 import dev.igorlima.figurinhas.segment.SubjectCutter
 import dev.igorlima.figurinhas.sticker.ADJUST_GROW_FRACTION
@@ -31,6 +33,13 @@ import dev.igorlima.figurinhas.sticker.traceIsBigEnough
 import dev.igorlima.figurinhas.sticker.encodeStickerWebp
 import dev.igorlima.figurinhas.sticker.encodeTrayPng
 import dev.igorlima.figurinhas.sticker.renderSticker
+import dev.igorlima.figurinhas.video.Enquadre
+import dev.igorlima.figurinhas.video.Trecho
+import dev.igorlima.figurinhas.video.VideoSource
+import dev.igorlima.figurinhas.video.VideoState
+import dev.igorlima.figurinhas.video.criarAnimada
+import dev.igorlima.figurinhas.video.montarQuadro
+import dev.igorlima.figurinhas.video.quadroEm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +53,10 @@ import kotlinx.coroutines.withContext
 enum class Mode { CUTOUT, MANUAL, SHAPE, FULL }
 
 const val MAX_BATCH = 30
+
+/** Pastas criadas sozinhas quando nenhuma serve para o tipo da figurinha. */
+const val PASTA_ANIMADAS = "Animadas"
+const val PASTA_PARADAS = "Figurinhas"
 
 /** Cada foto da lista guarda o mesmo estado do editor (modo, borda, recorte, prévia). */
 typealias BatchItem = EditorState
@@ -96,12 +109,23 @@ class StickerViewModel(
     private val work: CoroutineDispatcher = Dispatchers.Default,
     initialTarget: String? = null,
     private val rememberTarget: (String) -> Unit = {},
+    initialTargetAnimada: String? = null,
+    private val rememberTargetAnimada: (String) -> Unit = {},
+    initialOrdem: Ordem = Ordem.MEU_JEITO,
+    private val rememberOrdem: (Ordem) -> Unit = {},
     /** Fonte de verdade de cada [FontKind] (vem do app; nos testes, a padrão). */
     private val fonte: (FontKind) -> Typeface = { Typeface.DEFAULT_BOLD },
 ) : ViewModel() {
 
     private val _packs = MutableStateFlow(store.packs())
     val packs: StateFlow<List<Pack>> = _packs.asStateFlow()
+
+    private val _ordem = MutableStateFlow(initialOrdem)
+    val ordem: StateFlow<Ordem> = _ordem.asStateFlow()
+
+    /** Grupo aberto na tela; uma pasta aberta de dentro dele volta pra ele. */
+    private val _openGroup = MutableStateFlow<String?>(null)
+    val openGroup: StateFlow<String?> = _openGroup.asStateFlow()
 
     private val _openFolderId = MutableStateFlow<String?>(null)
     val openFolderId: StateFlow<String?> = _openFolderId.asStateFlow()
@@ -110,6 +134,10 @@ class StickerViewModel(
         initialTarget?.takeIf { id -> _packs.value.any { it.id == id } } ?: _packs.value.first().id
     )
     val targetFolderId: StateFlow<String> = _targetFolderId.asStateFlow()
+
+    /** Onde vão as animadas. Fica separado porque o WhatsApp não mistura animada com parada. */
+    private val _targetAnimadaId = MutableStateFlow(initialTargetAnimada?.takeIf { id -> _packs.value.any { it.id == id } })
+    val targetAnimadaId: StateFlow<String?> = _targetAnimadaId.asStateFlow()
 
     private val _editor = MutableStateFlow<EditorState?>(null)
     val editor: StateFlow<EditorState?> = _editor.asStateFlow()
@@ -130,24 +158,33 @@ class StickerViewModel(
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
     /** Carrega as fotos aqui (e não na Activity), para girar a tela no meio não perder nada. */
-    fun openUris(uris: List<Uri>, load: suspend (Uri) -> Bitmap?) {
+    fun openUris(uris: List<Uri>, loadVideo: (Uri) -> VideoSource? = { null }, load: suspend (Uri) -> Bitmap?) {
         if (uris.isEmpty()) return
         _loading.value = true
         viewModelScope.launch {
             try {
                 val pedidas = uris.take(MAX_BATCH)
-                val bitmaps = withContext(work) {
-                    pedidas.mapNotNull { uri ->
-                        try { load(uri) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                val fotos = mutableListOf<Bitmap>()
+                val animadas = mutableListOf<VideoSource>()
+                var videoFalhou = false
+                withContext(work) {
+                    for (uri in pedidas) {
+                        // Vídeo e GIF animado viram figurinha animada; o resto é foto (GIF de um quadro também).
+                        val video = try { loadVideo(uri) } catch (e: CancellationException) { throw e } catch (_: Exception) { videoFalhou = true; continue }
+                        if (video != null) { animadas += video; continue }
+                        val foto = try { load(uri) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                        if (foto != null) fotos += foto
                     }
                 }
-                if (bitmaps.isEmpty()) {
-                    _toast.value = "Não consegui abrir essa imagem."
-                } else {
-                    openMany(bitmaps, pedidas = uris.size)
-                    val falharam = pedidas.size - bitmaps.size
-                    if (falharam > 0) _toast.value = "Não consegui abrir $falharam das fotos."
+                val abertas = fotos.size + animadas.size
+                when {
+                    abertas == 0 -> _toast.value = if (videoFalhou && pedidas.size == 1) "Não consegui abrir esse vídeo." else "Não consegui abrir essa imagem."
+                    animadas.isEmpty() -> openMany(fotos, pedidas = uris.size)
+                    abertas == 1 -> openVideo(animadas.single())
+                    else -> abrirLista(fotos, animadas, pedidas = uris.size)
                 }
+                val falharam = pedidas.size - abertas
+                if (abertas > 0 && falharam > 0) _toast.value = "Não consegui abrir $falharam ${if (animadas.isEmpty()) "das fotos" else "das escolhidas"}."
             } finally {
                 _loading.value = false
             }
@@ -185,6 +222,17 @@ class StickerViewModel(
     fun cancel() {
         renderJob?.cancel()
         _editor.value = null
+    }
+
+    /** Tem figurinha começada (editor, vídeo ou lista) que se perderia se outra imagem abrisse por cima. */
+    val temTrabalhoAberto: Boolean
+        get() = _editor.value != null || _video.value != null || _batch.value.isNotEmpty() || _batchAnimadas.value.isNotEmpty()
+
+    /** A pessoa escolheu abrir outra coisa: fecha o que estava começado (editor, vídeo e lista). */
+    fun descartarTrabalhoAberto() {
+        if (_editingVideoIndex.value != null) closeBatchVideo() else fecharVideo()
+        closeBatchEditor()
+        discardBatch()
     }
 
     private fun render() {
@@ -360,7 +408,7 @@ class StickerViewModel(
         saving {
             renderJob?.join()
             val current = _editor.value ?: ed
-            val target = _targetFolderId.value
+            val target = destino(animada = false)
             val before = store.packs().associate { it.id to it.stickers.size }
             val landed = withContext(work) {
                 val ready = prepared(current)
@@ -371,6 +419,11 @@ class StickerViewModel(
             _editor.value = null
         }
     }
+
+    /** Pasta onde a figurinha vai cair; cria uma se nenhuma serve para o tipo. */
+    private fun destino(animada: Boolean): String =
+        (pastaPara(store.packs(), if (animada) _targetAnimadaId.value else _targetFolderId.value, animada)
+            ?: store.createPack(if (animada) PASTA_ANIMADAS else PASTA_PARADAS)).id
 
     /** [touched] = pastas onde as figurinhas caíram, na ordem; [before] = quantas a primeira tinha antes. */
     private fun afterSaving(touched: List<Pack>, target: String, count: Int, before: Map<String, Int>) {
@@ -399,9 +452,16 @@ class StickerViewModel(
     fun openMany(sources: List<Bitmap>, pedidas: Int = sources.size) {
         if (sources.isEmpty()) return
         if (sources.size == 1) { open(sources[0]); return }
+        abrirLista(sources, emptyList(), pedidas)
+    }
+
+    /** Lista com fotos e animadas: cada uma abre no seu editor e, no fim, vai pra pasta do seu tipo. */
+    private fun abrirLista(fotos: List<Bitmap>, animadas: List<VideoSource>, pedidas: Int) {
         if (pedidas > MAX_BATCH) _toast.value = "Só dá pra fazer $MAX_BATCH de uma vez — peguei as $MAX_BATCH primeiras."
-        _batch.value = sources.take(MAX_BATCH).map { EditorState(source = it) }
+        _batch.value = fotos.take(MAX_BATCH).map { EditorState(source = it) }
         _batch.value.forEach { renderBatchItem(it) }
+        _batchAnimadas.value = animadas.take(MAX_BATCH - _batch.value.size).map { VideoState(it, Trecho.inicial(it.duracaoMs)) }
+        _batchAnimadas.value.forEach { renderBatchVideo(it) }
     }
 
     /** Acha a foto pela identidade (não pela posição) e só grava se ninguém mexeu nela desde então. */
@@ -464,24 +524,193 @@ class StickerViewModel(
     fun discardBatch() {
         _batch.value = emptyList()
         closeBatchEditor()
+        fecharAnimadasDaLista()
+    }
+
+    // ---------- Vídeos e GIFs na lista ----------
+
+    private val _batchAnimadas = MutableStateFlow<List<VideoState>>(emptyList())
+    val batchAnimadas: StateFlow<List<VideoState>> = _batchAnimadas.asStateFlow()
+
+    private val _editingVideoIndex = MutableStateFlow<Int?>(null)
+    val editingVideoIndex: StateFlow<Int?> = _editingVideoIndex.asStateFlow()
+
+    private fun renderBatchVideo(item: VideoState) {
+        viewModelScope.launch {
+            val previa = withContext(work) {
+                runCatching { item.quadroEm(item.trecho.inicio)?.let { montarQuadro(it, item.border) } }.getOrNull()
+            } ?: return@launch
+            _batchAnimadas.value = _batchAnimadas.value.map {
+                if (it.source === item.source && it.trecho == item.trecho && it.enquadre == item.enquadre && it.border == item.border) it.copy(preview = previa) else it
+            }
+        }
+    }
+
+    fun editBatchVideo(index: Int) {
+        val item = _batchAnimadas.value.getOrNull(index) ?: return
+        _editingVideoIndex.value = index
+        _video.value = item
+        if (item.preview == null) renderVideo()
+    }
+
+    /** "Pronto": guarda o que mudou e volta pra lista, sem fechar o vídeo (ele ainda vai ser salvo). */
+    fun doneBatchVideo() {
+        val index = _editingVideoIndex.value ?: return
+        val v = _video.value ?: return
+        videoJob?.cancel()
+        val antes = _batchAnimadas.value.getOrNull(index)
+        if (antes?.source === v.source) {
+            _batchAnimadas.value = _batchAnimadas.value.mapIndexed { i, it -> if (i == index) v else it }
+            if (v.preview == null || v.trecho != antes.trecho || v.enquadre != antes.enquadre || v.border != antes.border) renderBatchVideo(v)
+        }
+        closeBatchVideo()
+    }
+
+    fun closeBatchVideo() {
+        videoJob?.cancel()
+        _editingVideoIndex.value = null
+        _video.value = null
+    }
+
+    fun removeBatchVideo(index: Int) {
+        val saiu = _batchAnimadas.value.getOrNull(index) ?: return
+        _batchAnimadas.value = _batchAnimadas.value.filterIndexed { i, _ -> i != index }
+        Thread { saiu.source.close() }.start()
+    }
+
+    private fun fecharAnimadasDaLista() {
+        closeBatchVideo()
+        val todas = _batchAnimadas.value
+        _batchAnimadas.value = emptyList()
+        if (todas.isNotEmpty()) Thread { todas.forEach { it.source.close() } }.start()
     }
 
     fun saveBatch() {
         val items = _batch.value
-        if (items.isEmpty()) return
+        val animadas = _batchAnimadas.value
+        if (items.isEmpty() && animadas.isEmpty()) return
+        _videoProgress.value = 0f
         saving {
-            val target = _targetFolderId.value
             val before = store.packs().associate { it.id to it.stickers.size }
-            val touched = withContext(work) {
-                val encoded = items.map { item ->
-                    val ready = prepared(item)
-                    val sticker = finalSticker(ready)
-                    encodeStickerWebp(sticker) to encodeTrayPng(sticker)
+            val touched = mutableListOf<Pack>()
+            var primeiroAlvo: String? = null
+            var somFalhou = 0
+            if (items.isNotEmpty()) {
+                val target = destino(animada = false).also { primeiroAlvo = it }
+                touched += withContext(work) {
+                    val encoded = items.map { item ->
+                        val ready = prepared(item)
+                        val sticker = finalSticker(ready)
+                        encodeStickerWebp(sticker) to encodeTrayPng(sticker)
+                    }
+                    store.addStickers(target, encoded)
                 }
-                store.addStickers(target, encoded)
+                // As fotos já estão salvas: se uma animada der erro, elas não se perdem.
+                _batch.value = emptyList()
             }
-            afterSaving(touched, target, items.size, before)
-            _batch.value = emptyList()
+            if (animadas.isNotEmpty()) {
+                val prontas = withContext(work) {
+                    animadas.mapIndexed { i, v ->
+                        criarAnimada(v, fonte(v.text.font)) { p -> _videoProgress.value = maxOf(_videoProgress.value, (i + p) / animadas.size) }
+                    }
+                }
+                somFalhou = prontas.count { it.somFalhou }
+                val target = destino(animada = true).also { if (primeiroAlvo == null) primeiroAlvo = it }
+                touched += withContext(work) {
+                    store.addStickers(target, prontas.map { it.webp to encodeTrayPng(it.primeiroQuadro) }, animated = true, sons = prontas.map { it.som })
+                }
+                fecharAnimadasDaLista()
+            }
+            afterSaving(touched, primeiroAlvo!!, items.size + animadas.size, before)
+            // Com os dois tipos, o aviso diz onde foi parar cada um (a não ser que alguma pasta tenha enchido).
+            val pastaAnimadas = touched.lastOrNull { it.animated }
+            if (items.isNotEmpty() && pastaAnimadas != null && touched.size == 2) {
+                _toast.value = "${items.size + animadas.size} figurinhas salvas — as animadas foram para ${pastaAnimadas.name}"
+            }
+            if (somFalhou > 0) _toast.value = "${_toast.value}. ${if (somFalhou == 1) "Uma saiu" else "$somFalhou saíram"} sem som: não consegui ler o áudio."
+        }
+    }
+
+    // ---------- Vídeo e GIF ----------
+
+    private val _video = MutableStateFlow<VideoState?>(null)
+    val video: StateFlow<VideoState?> = _video.asStateFlow()
+
+    /** Quanto falta da figurinha animada, de 0 a 1. */
+    private val _videoProgress = MutableStateFlow(0f)
+    val videoProgress: StateFlow<Float> = _videoProgress.asStateFlow()
+
+    private var videoJob: Job? = null
+
+    fun openVideo(source: VideoSource) {
+        fecharVideo()
+        _video.value = VideoState(source, Trecho.inicial(source.duracaoMs))
+        renderVideo()
+    }
+
+    fun setTrecho(trecho: Trecho) = mudarVideo { it.copy(trecho = trecho) }
+    fun setEnquadre(enquadre: Enquadre) = mudarVideo { it.copy(enquadre = enquadre) }
+    fun setVideoBorder(border: Border) = mudarVideo { it.copy(border = border) }
+
+    /** Liga ou desliga o som do trecho. Não muda a imagem: não refaz a prévia. */
+    fun setComSom(on: Boolean) {
+        _video.value = _video.value?.copy(comSom = on)
+    }
+
+    /** Como na foto, a frase é desenhada por cima e não refaz a prévia. */
+    fun setVideoText(spec: TextSpec) {
+        _video.value = _video.value?.copy(text = spec.clamped())
+    }
+
+    private fun mudarVideo(change: (VideoState) -> VideoState) {
+        _video.value = change(_video.value ?: return)
+        renderVideo()
+    }
+
+    private fun renderVideo() {
+        videoJob?.cancel()
+        videoJob = viewModelScope.launch {
+            val v = _video.value ?: return@launch
+            val previa = withContext(work) {
+                runCatching { v.quadroEm(v.trecho.inicio)?.let { montarQuadro(it, v.border) } }.getOrNull()
+            } ?: return@launch
+            _video.value = _video.value?.takeIf { it.source === v.source }?.copy(preview = previa) ?: _video.value
+        }
+    }
+
+    /** Durante o salvamento não fecha: a conversão ainda está lendo o vídeo. Vindo da lista, só volta pra ela. */
+    fun cancelVideo() {
+        if (_editingVideoIndex.value != null) closeBatchVideo()
+        else if (!_saving.value) fecharVideo()
+    }
+
+    private fun fecharVideo() {
+        videoJob?.cancel()
+        val aberto = _video.value ?: return
+        _video.value = null
+        // Fora da tela: pode esperar um quadro que ainda está sendo lido.
+        Thread { aberto.source.close() }.start()
+    }
+
+    override fun onCleared() {
+        if (_editingVideoIndex.value == null) fecharVideo()
+        fecharAnimadasDaLista()
+    }
+
+    fun saveVideo() {
+        val v = _video.value ?: return
+        _videoProgress.value = 0f
+        saving {
+            videoJob?.cancel()
+            val pronta = withContext(work) { criarAnimada(v, fonte(v.text.font)) { _videoProgress.value = maxOf(_videoProgress.value, it) } }
+            val target = destino(animada = true)
+            val before = store.packs().associate { it.id to it.stickers.size }
+            val landed = withContext(work) {
+                store.addStickers(target, listOf(pronta.webp to encodeTrayPng(pronta.primeiroQuadro)), animated = true, sons = listOf(pronta.som)).first()
+            }
+            afterSaving(listOf(landed), target, count = 1, before = before)
+            if (pronta.somFalhou) _toast.value = "${_toast.value}, mas sem som: não consegui ler o áudio desse vídeo."
+            fecharVideo()
         }
     }
 
@@ -493,13 +722,25 @@ class StickerViewModel(
         if (id != null) setTarget(id)
     }
 
-    fun setTarget(id: String) {
-        _targetFolderId.value = id
-        rememberTarget(id)
+    /**
+     * Escolhe a pasta de destino do tipo [animada]. Sem tipo, vale o da pasta: vazia (que serve pros dois)
+     * vira o destino de fotos e de animadas.
+     */
+    fun setTarget(id: String, animada: Boolean? = null) {
+        val pack = store.packs().firstOrNull { it.id == id } ?: return
+        if (animada != false && pack.accepts(true)) {
+            _targetAnimadaId.value = id
+            rememberTargetAnimada(id)
+        }
+        if (animada != true && pack.accepts(false)) {
+            _targetFolderId.value = id
+            rememberTarget(id)
+        }
     }
 
-    fun createFolder(name: String, color: Int? = null): String {
+    fun createFolder(name: String, color: Int? = null, group: String? = null): String {
         val pack = store.createPack(name, color)
+        if (group != null) store.setGroup(pack.id, group)
         _packs.value = store.packs()
         _toast.value = "Pasta ${pack.name} criada"
         return pack.id
@@ -522,9 +763,58 @@ class StickerViewModel(
         val name = _packs.value.firstOrNull { it.id == id }?.name ?: return
         store.deletePack(id)
         _packs.value = store.packs()
-        if (_targetFolderId.value == id) setTarget(_packs.value.first().id)
+        if (_targetFolderId.value == id) _targetFolderId.value = _packs.value.first().id.also(rememberTarget)
+        if (_targetAnimadaId.value == id) _targetAnimadaId.value = null
         if (_openFolderId.value == id) _openFolderId.value = null
+        if (_openGroup.value != null && _packs.value.none { it.group == _openGroup.value }) _openGroup.value = null
         _toast.value = "Pasta $name apagada"
+    }
+
+    // ---------- Ordem e grupos ----------
+
+    fun setOrdem(ordem: Ordem) {
+        _ordem.value = ordem
+        rememberOrdem(ordem)
+    }
+
+    /** "Do meu jeito": guarda a ordem arrastada (ids das pastas, grupos já abertos em pastas). */
+    fun reorder(ids: List<String>, coresAtuais: Map<String, Int> = emptyMap()) {
+        store.reorder(ids, coresAtuais)
+        _packs.value = store.packs()
+        setOrdem(Ordem.MEU_JEITO)
+    }
+
+    fun openGroup(nome: String?) {
+        _openGroup.value = nome
+        _justAdded.value = emptySet()
+    }
+
+    fun setGroup(packId: String, group: String?) {
+        val antes = _packs.value.firstOrNull { it.id == packId } ?: return
+        val pack = store.setGroup(packId, group)
+        _packs.value = store.packs()
+        _toast.value = if (pack.group == null) "${pack.name} saiu do grupo ${antes.group}" else "${pack.name} está no grupo ${pack.group}"
+        // Tirou a última pasta do grupo aberto: não há mais o que mostrar nele.
+        if (_openGroup.value != null && _packs.value.none { it.group == _openGroup.value }) _openGroup.value = null
+    }
+
+    fun renameGroup(old: String, new: String) {
+        store.renameGroup(old, new)
+        _packs.value = store.packs()
+        val nome = new.trim()
+        if (_openGroup.value == old) _openGroup.value = nome.ifEmpty { null }
+        _toast.value = if (nome.isEmpty()) "Grupo desfeito — as pastas continuam" else "Grupo agora é $nome"
+    }
+
+    fun moveSticker(packId: String, fileName: String, toId: String) {
+        try {
+            val (_, destino) = store.moveSticker(packId, fileName, toId)
+            _packs.value = store.packs()
+            _justAdded.value = emptySet()
+            _toast.value = "Movida para ${destino.name}"
+        } catch (e: IllegalArgumentException) {
+            _toast.value = e.message ?: "Não deu pra mover essa figurinha."
+        }
     }
 
     fun deleteSticker(packId: String, fileName: String) {

@@ -55,6 +55,30 @@ class StickerContentProviderTest {
         }
     }
 
+    @Test fun som_vai_pro_whatsapp() {
+        val p = store.createPack("Vídeos")
+        val com = dev.igorlima.figurinhas.video.Som(byteArrayOf(7, 7, 7), "opus")
+        store.addStickers(p.id, List(3) { ByteArray(10) { 1 } to byteArrayOf(5) }, animated = true, sons = listOf(com, null, null))
+        val pack = store.packs().first { it.id == p.id }
+        val nome = pack.sounds.getValue(pack.stickers[0])
+        provider.query(uri("stickers/${p.id}"), null, null, null, null)!!.use { c ->
+            val col = c.getColumnIndexOrThrow("sticker_sound_file_name")
+            c.moveToFirst(); assertEquals(nome, c.getString(col))
+            c.moveToNext(); assertEquals("", c.getString(col))
+        }
+        assertEquals("audio/ogg", provider.getType(uri("stickers_asset/${p.id}/$nome")))
+        provider.openAssetFile(uri("stickers_asset/${p.id}/$nome"), "r").use { assertEquals(3L, it.length) }
+    }
+
+    @Test fun pasta_de_animadas_avisa_o_whatsapp() {
+        val p = store.createPack("Vídeos")
+        repeat(3) { store.addSticker(p.id, ByteArray(10) { 1 }, byteArrayOf(5), animated = true) }
+        provider.query(uri("metadata/${p.id}"), null, null, null, null)!!.use { c ->
+            c.moveToFirst()
+            assertEquals(1, c.getInt(c.getColumnIndexOrThrow("animated_sticker_pack")))
+        }
+    }
+
     @Test fun stickers_rows() {
         val pack = fill(3)
         provider.query(uri("stickers/${pack.id}"), null, null, null, null)!!.use { c ->

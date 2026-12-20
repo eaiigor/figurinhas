@@ -169,7 +169,7 @@ fun EditorScreen(
             }
         }
 
-        Abas(aba) { aba = it; desenhando = false; cortando = false }
+        Abas(Aba.values().map { it.rotulo }, aba.ordinal) { aba = Aba.values()[it]; desenhando = false; cortando = false }
 
         // Só as opções da aba aberta.
         key(aba) {
@@ -214,7 +214,7 @@ fun EditorScreen(
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onUsarEmTodas).padding(12.dp),
                 )
             } else {
-                SalvarEm(nomePasta, corPasta, onEscolherPasta)
+                SalvarEm(nomePasta, corPasta, onClick = onEscolherPasta)
             }
             BotaoPrincipal(
                 when { naLista -> "Pronto"; salvando -> "Salvando…"; else -> "Salvar figurinha" },
@@ -228,10 +228,10 @@ private enum class Aba(val rotulo: String) { RECORTE("Recorte"), FRASE("Frase"),
 
 /** Abas das opções: texto com um traço azul embaixo da aberta. */
 @Composable
-private fun Abas(ativa: Aba, onAba: (Aba) -> Unit) {
+internal fun Abas(rotulos: List<String>, ativa: Int, onAba: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            Aba.values().forEach { a ->
+            rotulos.forEachIndexed { a, rotulo ->
                 val sel = a == ativa
                 val traco by animateColorAsState(if (sel) Cores.Cobalto else Color.Transparent, tween(160), label = "tracoAba")
                 Column(
@@ -239,7 +239,7 @@ private fun Abas(ativa: Aba, onAba: (Aba) -> Unit) {
                         .clickable(role = Role.Tab) { onAba(a) }.semantics { selected = sel },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(a.rotulo, style = Texto.BotaoSec.copy(color = if (sel) Cores.Cobalto else Cores.Apoio), modifier = Modifier.padding(vertical = 12.dp))
+                    Text(rotulo, style = Texto.BotaoSec.copy(color = if (sel) Cores.Cobalto else Cores.Apoio), modifier = Modifier.padding(vertical = 12.dp))
                     Box(Modifier.width(56.dp).height(3.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(traco))
                 }
             }
@@ -256,7 +256,7 @@ internal fun Modifier.opcao(ativa: Boolean, canto: Dp = 14.dp, role: Role = Role
 }
 
 @Composable
-private fun ControlesBorda(borda: Border, onBorda: (Border) -> Unit) {
+internal fun ControlesBorda(borda: Border, onBorda: (Border) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Borda em volta", style = Texto.Rotulo)
         Chave(borda.enabled) { onBorda(borda.copy(enabled = it)) }
@@ -288,14 +288,14 @@ private fun ControlesBorda(borda: Border, onBorda: (Border) -> Unit) {
 }
 
 @Composable
-fun SalvarEm(nome: String, cor: Color, onClick: () -> Unit) {
+fun SalvarEm(nome: String, cor: Color, rotulo: String = "Salvar em ", onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(cor).border(2.dp, Cores.Tinta, RoundedCornerShape(4.dp)))
         Spacer(Modifier.width(8.dp))
-        Text("Salvar em ", style = Texto.BotaoSec.copy(fontWeight = FontWeight.Medium))
+        Text(rotulo, style = Texto.BotaoSec.copy(fontWeight = FontWeight.Medium))
         Text(nome, style = Texto.BotaoSec.copy(fontWeight = FontWeight.ExtraBold))
         Icon(Icones.SetaBaixo, contentDescription = null, tint = Cores.Tinta, modifier = Modifier.padding(start = 6.dp).size(16.dp))
     }

@@ -1,7 +1,6 @@
 package dev.igorlima.figurinhas.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import dev.igorlima.figurinhas.sticker.decodeSticker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -80,6 +80,11 @@ object Icones {
     val Fechar = icone("M6 6l12 12M18 6L6 18", traco = 2.6f)
     val SetaBaixo = icone("M6 9l6 6 6-6", traco = 2.6f)
     val Galeria = icone("M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", "M9 8a2 2 0 1 1 0 4a2 2 0 1 1 0-4z", "M21 16l-5-5-9 9", traco = 2.2f)
+    val Video = icone("M5 5h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M16 10.5l5-3v9l-5-3", traco = 2.2f)
+    val Som = icone("M4 9h4l5-4v14l-5-4H4z", "M16.5 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12", traco = 2.2f)
+    val SemSom = icone("M4 9h4l5-4v14l-5-4H4z", "M16.5 9.5l5 5M21.5 9.5l-5 5", traco = 2.2f)
+    val Lupa = icone("M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14z", "M16.5 16.5L21 21", traco = 2.4f)
+    val Alca = icone("M5 8h14M5 12h14M5 16h14", traco = 2.4f)
     val Camera = icone("M4 8h3l2-3h6l2 3h3v11H4z", "M12 9.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7z", traco = 2.2f)
     val Pasta = icone("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M12 10v6M9 13h6", traco = 2.2f)
     val Lapis = icone("M4 20h4L19 9l-4-4L4 16z", traco = 2.2f)
@@ -168,7 +173,7 @@ fun BotaoSecundario(
 @Composable
 fun FigurinhaArquivo(arquivo: File, modifier: Modifier = Modifier, descricao: String? = null) {
     val bitmap by produceState<Bitmap?>(null, arquivo.path) {
-        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(arquivo.path) }
+        value = withContext(Dispatchers.IO) { decodeSticker(arquivo) }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = descricao, modifier = Modifier.fillMaxWidth()) }

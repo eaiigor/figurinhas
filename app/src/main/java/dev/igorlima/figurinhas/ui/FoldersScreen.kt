@@ -60,7 +60,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.igorlima.figurinhas.packs.Entrada
+import dev.igorlima.figurinhas.packs.Ordem
 import dev.igorlima.figurinhas.packs.Pack
+import dev.igorlima.figurinhas.packs.entradas
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import java.io.File
 
 data class Situacao(val curta: String, val botao: String, val botaoHabilitado: Boolean, val enviada: Boolean)
@@ -82,6 +91,12 @@ private val lugares = listOf(Lugar(0.40f, 30, 76, -8f), Lugar(0.56f, 20, 80, 6f)
 private val ALTURA_PASTA = 188.dp
 private val TOPO_BOLSO = 84.dp
 
+/** A partir de quantas pastas aparecem "Procurar" e a ordem: com poucas, só ocupariam espaço. */
+const val PASTAS_PARA_FERRAMENTAS = 4
+
+/** Nome curto da ordem, pro botão. */
+fun curtoDe(o: Ordem) = when (o) { Ordem.MEU_JEITO -> "Meu jeito"; Ordem.RECENTES -> "Recentes"; Ordem.ANTIGAS -> "Antigas"; Ordem.NOME -> "A a Z" }
+
 @Composable
 fun FoldersScreen(
     packs: List<Pack>,
@@ -89,19 +104,56 @@ fun FoldersScreen(
     onAbrir: (String) -> Unit,
     onNovaPasta: () -> Unit,
     onNovaFigurinha: () -> Unit,
+    ordem: Ordem = Ordem.MEU_JEITO,
+    onOrdem: () -> Unit = {},
+    onAbrirGrupo: (String) -> Unit = {},
 ) {
+    var busca by rememberSaveable { mutableStateOf("") }
+    val comFerramentas = packs.size >= PASTAS_PARA_FERRAMENTAS
+    val itens = entradas(packs, ordem, if (comFerramentas) busca else "")
+    val cor = { p: Pack -> corDaPasta(p, packs.indexOf(p).coerceAtLeast(0)) }
+    // Mudou a ordem ou a busca: volta pro começo (senão a primeira pasta fica escondida em cima).
+    // Voltar de uma pasta não conta como mudança, e a lista fica onde estava.
+    val rolagem = androidx.compose.foundation.lazy.rememberLazyListState()
+    val filtro = "${ordem.name}|${busca.trim()}"
+    var filtroVisto by rememberSaveable { mutableStateOf(filtro) }
+    androidx.compose.runtime.LaunchedEffect(filtro) { if (filtro != filtroVisto) { filtroVisto = filtro; rolagem.scrollToItem(0) } }
     Column(Modifier.fillMaxSize().papel().statusBarsPadding()) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 30.dp, bottom = 6.dp)) {
             Text("Figurinhas", style = Texto.Titulo, maxLines = 1)
             Text(if (packs.size == 1) "1 pasta" else "${packs.size} pastas", style = Texto.Corpo.copy(fontWeight = Texto.BotaoSec.fontWeight))
         }
+        if (comFerramentas) Row(
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CampoBusca(busca, { busca = it }, Modifier.weight(1f))
+            val pilula = RoundedCornerShape(14.dp)
+            Row(
+                Modifier.height(48.dp).clip(pilula).background(Cores.Branco).border(2.dp, Cores.Tinta, pilula)
+                    .clickable(role = Role.Button, onClickLabel = "Mudar a ordem", onClick = onOrdem).padding(start = 12.dp, end = 8.dp)
+                    .semantics { contentDescription = "Ordem: ${ordem.rotulo}" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(curtoDe(ordem), style = Texto.BotaoSec.copy(fontSize = 14.sp))
+                Icon(Icones.SetaBaixo, contentDescription = null, tint = Cores.Tinta, modifier = Modifier.padding(start = 4.dp).size(16.dp))
+            }
+        }
         LazyColumn(
             Modifier.weight(1f),
+            state = rolagem,
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            itemsIndexed(packs, key = { _, p -> p.id }) { i, p ->
-                CartelaPasta(p, corDaPasta(p, i), arquivo, onClick = { onAbrir(p.id) }, modifier = Modifier.animateItem())
+            if (itens.isEmpty()) item {
+                Text("Nenhuma pasta com “${busca.trim()}”.", style = Texto.Corpo, modifier = Modifier.fillMaxWidth().padding(top = 30.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            itemsIndexed(itens, key = { _, e -> if (e is Entrada.Solta) e.pack.id else "grupo:${e.nome}" }) { _, e ->
+                when (e) {
+                    is Entrada.Solta -> CartelaPasta(e.pack, cor(e.pack), arquivo, onClick = { onAbrir(e.pack.id) }, modifier = Modifier.animateItem())
+                    is Entrada.Grupo -> CartelaGrupo(e, cor(e.packs.first()), arquivo, onClick = { onAbrirGrupo(e.nome) }, modifier = Modifier.animateItem())
+                }
             }
         }
         HorizontalDivider(thickness = 2.dp, color = Cores.Tinta)
@@ -116,8 +168,87 @@ fun FoldersScreen(
 }
 
 @Composable
-private fun CartelaPasta(p: Pack, cor: Color, arquivo: (String, String) -> File, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val sit = situacaoDe(p)
+fun CampoBusca(texto: String, onTexto: (String) -> Unit, modifier: Modifier = Modifier) {
+    val forma = RoundedCornerShape(14.dp)
+    Row(
+        modifier.height(48.dp).clip(forma).background(Cores.Branco).border(2.dp, if (texto.isEmpty()) Cores.Tinta else Cores.Cobalto, forma).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icones.Lupa, contentDescription = null, tint = Cores.Apoio, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f).padding(start = 8.dp)) {
+            if (texto.isEmpty()) Text("Procurar pasta", style = Texto.Corpo.copy(color = Cores.Apoio))
+            BasicTextField(
+                texto, { onTexto(it.take(40)) }, singleLine = true,
+                textStyle = Texto.Corpo.copy(color = Cores.Tinta), cursorBrush = SolidColor(Cores.Cobalto),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Procurar pasta" },
+            )
+        }
+        if (texto.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { onTexto("") }, modifier = Modifier.size(40.dp)) {
+            Icon(Icones.Fechar, contentDescription = "Limpar busca", tint = Cores.Tinta, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Situação de um grupo no WhatsApp: novidade se alguma tem; "No WhatsApp" se todas estão lá; senão, nada. */
+fun situacaoDoGrupo(packs: List<Pack>): Situacao? = when {
+    packs.any { it.needsUpdate } -> Situacao("Tem novidade pra atualizar", "", true, false)
+    packs.all { it.isUpToDate } -> Situacao("No WhatsApp", "", true, true)
+    else -> null
+}
+
+/** "3 pastas · 74 de foto" (ou "animadas"; misturado, só "figurinhas"). */
+fun contagemDoGrupo(packs: List<Pack>): String {
+    val n = packs.sumOf { it.stickers.size }
+    val cheias = packs.filter { it.stickers.isNotEmpty() }
+    val tipo = when {
+        cheias.isEmpty() -> "figurinhas"
+        cheias.all { it.animated } -> if (n == 1) "animada" else "animadas"
+        cheias.none { it.animated } -> "de foto"
+        else -> if (n == 1) "figurinha" else "figurinhas"
+    }
+    return "${packs.size} pastas · $n $tipo"
+}
+
+@Composable
+fun CartelaPasta(p: Pack, cor: Color, arquivo: (String, String) -> File, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Cartela(
+        nome = p.name, figurinhas = p.stickers.take(4).map { arquivo(p.id, it) }, cor = cor, selo = situacaoDe(p),
+        descricao = "Abrir pasta ${p.name}", onClick = onClick, modifier = modifier,
+    ) { tinta -> TipoDaPasta(p, tinta) }
+}
+
+/** Grupo: a cartela de pasta com outras duas atrás, pra parecer uma pilha. */
+@Composable
+fun CartelaGrupo(g: Entrada.Grupo, cor: Color, arquivo: (String, String) -> File, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Cartela(
+        nome = g.nome, figurinhas = g.packs.flatMap { p -> p.stickers.map { arquivo(p.id, it) } }.take(4), cor = cor,
+        selo = situacaoDoGrupo(g.packs), descricao = "Abrir grupo ${g.nome}, ${g.packs.size} pastas", empilhada = true,
+        onClick = onClick, modifier = modifier,
+    ) { tinta ->
+        val cheias = g.packs.filter { it.stickers.isNotEmpty() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (cheias.isNotEmpty() && cheias.map { it.animated }.distinct().size == 1) {
+                Icon(if (cheias.first().animated) Icones.Video else Icones.Galeria, contentDescription = null, tint = tinta.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(contagemDoGrupo(g.packs), style = Texto.Corpo.copy(color = tinta.copy(alpha = 0.85f), fontSize = 14.sp))
+        }
+    }
+}
+
+@Composable
+private fun Cartela(
+    nome: String,
+    figurinhas: List<File>,
+    cor: Color,
+    selo: Situacao?,
+    descricao: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    empilhada: Boolean = false,
+    conta: @Composable (tinta: Color) -> Unit,
+) {
     val toque = remember { MutableInteractionSource() }
     val apertada by toque.collectIsPressedAsState()
     val descida by animateDpAsState(if (apertada) 3.dp else 0.dp, tween(90), label = "pastaApertada")
@@ -126,15 +257,20 @@ private fun CartelaPasta(p: Pack, cor: Color, arquivo: (String, String) -> File,
             .fillMaxWidth()
             .height(ALTURA_PASTA + 4.dp)
             .clickable(interactionSource = toque, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Abrir pasta ${p.name}" }
+            .semantics { contentDescription = descricao }
     ) {
         val largura = maxWidth
         // Sombra dura (como os botões) que fica parada quando a pasta afunda.
         FundoPasta(Cores.Tinta, Modifier.fillMaxWidth().height(ALTURA_PASTA).offset(y = 4.dp), contorno = false)
+        if (empilhada) {
+            // Duas pastas atrás, um pouco deslocadas: é o que diz "aqui dentro tem mais de uma".
+            FundoPasta(lerp(cor, Cores.Tinta, 0.22f), Modifier.fillMaxWidth().height(ALTURA_PASTA).offset(x = 8.dp, y = (-10).dp))
+            FundoPasta(lerp(cor, Cores.Tinta, 0.14f), Modifier.fillMaxWidth().height(ALTURA_PASTA).offset(x = 4.dp, y = (-5).dp))
+        }
         Box(Modifier.fillMaxWidth().height(ALTURA_PASTA).offset(y = descida)) {
             // Fundo da pasta, um tom mais escuro, com a aba.
             FundoPasta(lerp(cor, Cores.Tinta, 0.07f), Modifier.fillMaxSize())
-            if (p.stickers.isEmpty()) {
+            if (figurinhas.isEmpty()) {
                 Box(
                     Modifier.offset(x = largura * 0.5f, y = 30.dp).size(width = 128.dp, height = 84.dp).rotate(-4f)
                         .clip(RoundedCornerShape(8.dp)).background(Cores.Branco).border(2.dp, Cores.Tinta, RoundedCornerShape(8.dp)),
@@ -142,10 +278,10 @@ private fun CartelaPasta(p: Pack, cor: Color, arquivo: (String, String) -> File,
                 ) { Text("Vazia", style = Texto.BotaoSec.copy(fontSize = 13.sp, color = Cores.Apoio), modifier = Modifier.padding(top = 12.dp)) }
             }
             // Figurinhas "dentro" da pasta: o bolso da frente cobre a parte de baixo delas.
-            p.stickers.take(4).forEachIndexed { k, nome ->
+            figurinhas.take(4).forEachIndexed { k, f ->
                 val l = lugares[k]
                 FigurinhaArquivo(
-                    arquivo(p.id, nome),
+                    f,
                     Modifier.offset(x = largura * l.fx - (l.tamanho / 2).dp, y = l.y.dp).size(l.tamanho.dp).rotate(l.giro),
                 )
             }
@@ -156,24 +292,39 @@ private fun CartelaPasta(p: Pack, cor: Color, arquivo: (String, String) -> File,
             ) {
                 // Brilho na beirada do bolso.
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Cores.Branco.copy(alpha = 0.45f)))
-                Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 14.dp)) { SeloSituacao(sit) }
+                if (selo != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 14.dp)) { SeloSituacao(selo) }
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) {
                     val tinta = tintaSobre(cor)
-                    Text(p.name, style = Texto.Nome.copy(color = tinta), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(nome, style = Texto.Nome.copy(color = tinta), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (p.stickers.size == 1) "1 figurinha" else "${p.stickers.size} figurinhas",
-                        style = Texto.Corpo.copy(color = tinta.copy(alpha = 0.85f), fontSize = 14.sp),
-                    )
+                    conta(tinta)
                 }
             }
         }
     }
 }
 
+/** Quantas e de que tipo: "12 de foto" ou "5 animadas", com o ícone. A pasta vazia ainda não tem tipo. */
+fun contagemDe(p: Pack): String = when {
+    p.stickers.isEmpty() -> "0 figurinhas"
+    p.animated -> if (p.stickers.size == 1) "1 animada" else "${p.stickers.size} animadas"
+    else -> if (p.stickers.size == 1) "1 de foto" else "${p.stickers.size} de foto"
+}
+
+@Composable
+fun TipoDaPasta(p: Pack, tinta: Color, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (p.stickers.isNotEmpty()) {
+            Icon(if (p.animated) Icones.Video else Icones.Galeria, contentDescription = null, tint = tinta.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(contagemDe(p), style = Texto.Corpo.copy(color = tinta.copy(alpha = 0.85f), fontSize = 14.sp))
+    }
+}
+
 /** Silhueta da pasta (aba + corpo) numa peça só, para o contorno seguir a aba. */
 @Composable
-private fun FundoPasta(cor: Color, modifier: Modifier, contorno: Boolean = true) {
+fun FundoPasta(cor: Color, modifier: Modifier, contorno: Boolean = true) {
     Canvas(modifier) {
         val abaL = 128.dp.toPx()
         val abaA = 30.dp.toPx()

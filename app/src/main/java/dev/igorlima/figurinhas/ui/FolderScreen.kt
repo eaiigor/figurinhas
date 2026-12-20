@@ -2,6 +2,8 @@ package dev.igorlima.figurinhas.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,7 +47,7 @@ fun FolderScreen(
     arquivo: (packId: String, nome: String) -> File,
     onVoltar: () -> Unit,
     onMenu: () -> Unit,
-    onPedirApagar: (String) -> Unit,
+    onVer: (String) -> Unit,
     onWhatsApp: () -> Unit,
     onNovaFigurinha: () -> Unit,
 ) {
@@ -63,7 +65,7 @@ fun FolderScreen(
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text(pack.name, style = Texto.Titulo.copy(color = tintaSobre(cor)), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
-                Text("${pack.stickers.size} de $MAX_PER_PACK figurinhas", style = Texto.Corpo.copy(color = tintaSobre(cor).copy(alpha = 0.85f), fontWeight = Texto.BotaoSec.fontWeight))
+                Text("${pack.stickers.size} de $MAX_PER_PACK figurinhas${when { pack.stickers.isEmpty() -> ""; pack.animated -> " animadas"; else -> " de foto" }}", style = Texto.Corpo.copy(color = tintaSobre(cor).copy(alpha = 0.85f), fontWeight = Texto.BotaoSec.fontWeight))
             }
         }
         HorizontalDivider(thickness = 2.dp, color = Cores.Tinta)
@@ -81,15 +83,21 @@ fun FolderScreen(
                     Modifier
                         .aspectRatio(1f)
                         .colar(giroDe(i), nova = ordemNova >= 0, atraso = ordemNova.coerceAtLeast(0) * Movimento.CASCATA)
-                        .clickable(role = Role.Button, onClickLabel = "Apagar") { onPedirApagar(nome) }
+                        .clickable(role = Role.Button, onClickLabel = "Ver") { onVer(nome) }
                         .padding(4.dp),
                 ) {
-                    FigurinhaArquivo(arquivo(pack.id, nome), Modifier.fillMaxSize(), descricao = "Figurinha ${i + 1}, tocar para apagar")
+                    FigurinhaSalva(arquivo(pack.id, nome), pack.animated, Modifier.fillMaxSize(), descricao = "Figurinha ${i + 1}${if (pack.soundOf(nome) != null) ", com som" else ""}")
+                    // Marquinha de alto-falante: essa figurinha toca som no WhatsApp.
+                    if (pack.soundOf(nome) != null) Box(
+                        Modifier.align(Alignment.BottomEnd).size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Cores.Branco)
+                            .border(2.dp, Cores.Tinta, androidx.compose.foundation.shape.CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icones.Som, contentDescription = null, tint = Cores.Tinta, modifier = Modifier.size(16.dp)) }
                 }
             }
             item(span = { GridItemSpan(3) }) {
                 Text(
-                    if (pack.stickers.isEmpty()) "Nenhuma figurinha ainda. Toque em Nova figurinha pra começar." else "Toque numa figurinha para apagar",
+                    if (pack.stickers.isEmpty()) "Nenhuma figurinha ainda. Toque em Nova figurinha pra começar." else "Toque numa figurinha pra ver, mover ou apagar",
                     style = Texto.Corpo.copy(fontSize = if (pack.stickers.isEmpty()) 17.sp else 14.sp),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = if (pack.stickers.isEmpty()) 40.dp else 0.dp, start = 30.dp, end = 30.dp),

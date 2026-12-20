@@ -38,14 +38,15 @@ class StickerContentProvider : ContentProvider() {
     private fun metadata(packs: List<Pack>): Cursor {
         val cursor = MatrixCursor(METADATA_COLUMNS)
         packs.forEach { p ->
-            cursor.addRow(arrayOf<Any>(p.id, p.name, PUBLISHER, TRAY_FILE, "", "", "", "", "", "", p.imageDataVersion.toString(), 0, 0))
+            cursor.addRow(arrayOf<Any>(p.id, p.name, PUBLISHER, TRAY_FILE, "", "", "", "", "", "", p.imageDataVersion.toString(), 0, if (p.animated) 1 else 0))
         }
         return cursor
     }
 
     private fun stickers(pack: Pack): Cursor {
-        val cursor = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji"))
-        pack.stickers.forEach { cursor.addRow(arrayOf(it, DEFAULT_EMOJI)) }
+        // O WhatsApp 2.26.48.10 em diante lê o som; os mais antigos ignoram a coluna.
+        val cursor = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji", "sticker_sound_file_name"))
+        pack.stickers.forEach { cursor.addRow(arrayOf(it, DEFAULT_EMOJI, pack.soundOf(it) ?: "")) }
         return cursor
     }
 
@@ -58,20 +59,25 @@ class StickerContentProvider : ContentProvider() {
     override fun getType(uri: Uri): String {
         val seg = uri.pathSegments
         return when {
-            seg.size == 3 && seg[0] == "stickers_asset" -> if (seg[2].endsWith(".png")) "image/png" else "image/webp"
+            seg.size == 3 && seg[0] == "stickers_asset" -> when (seg[2].substringAfterLast('.')) {
+                "png" -> "image/png"
+                "opus" -> "audio/ogg"
+                "m4a" -> "audio/mp4"
+                else -> "image/webp"
+            }
             seg.firstOrNull() == "metadata" -> "vnd.android.cursor.dir/vnd.$AUTHORITY_SUFFIX.metadata"
             seg.firstOrNull() == "stickers" -> "vnd.android.cursor.dir/vnd.$AUTHORITY_SUFFIX.stickers"
             else -> throw IllegalArgumentException("URI desconhecida: $uri")
         }
     }
 
-    /** Só entrega arquivos que pertencem ao pacote (figurinhas dele ou o ícone). */
+    /** Só entrega arquivos que pertencem ao pacote (figurinhas, sons delas ou o ícone). */
     private fun assetFile(uri: Uri): File {
         val seg = uri.pathSegments
         require(seg.size == 3 && seg[0] == "stickers_asset") { "URI desconhecida: $uri" }
         val pack = packOrThrow(seg[1])
         val name = seg[2]
-        require(name == TRAY_FILE || name in pack.stickers) { "Arquivo fora do pacote: $name" }
+        require(name == TRAY_FILE || name in pack.stickers || name in pack.sounds.values) { "Arquivo fora do pacote: $name" }
         return store.file(pack.id, name)
     }
 

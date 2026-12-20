@@ -18,7 +18,8 @@
             android:name=".MainActivity"
             android:label="@string/nome_curto"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:documentLaunchMode="never"
             android:windowSoftInputMode="adjustResize">
             <!-- O nome curto (label da activity) vai embaixo do ícone; os filtros de compartilhar mantêm o nome completo. -->
             <intent-filter>
@@ -29,6 +30,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
             </intent-filter>
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
